@@ -78,16 +78,24 @@ else
   V31_ALIVE=false
 fi
 
-# ---------- 4. 拉起 ----------
+# ---------- 4. 拉起（跳转前先看前台，游戏里不抢焦点） ----------
 STARTED=false
+DEFERRED=false
 if [ "$RESTART" = 1 ] && { [ "$PROC_ALIVE" = false ] || [ "$SVC_FG" = false ]; }; then
-  $ADB shell "am start -n $MAIN" >/dev/null 2>&1 && STARTED=true
+  GUARD="$(dirname "$0")/fg_guard.sh"
+  if [ -x "$GUARD" ] && ! "$GUARD"; then
+    # 前台是游戏：不拉起，只留通知
+    DEFERRED=true
+    $ADB shell "cmd notification post -S bigtext -t 'DSH 自查' tag_dshcheck 'DshService 不在前台，检测到游戏正在运行，已暂停拉起。退出游戏后再处理。'" >/dev/null 2>&1
+  else
+    $ADB shell "am start -n $MAIN" >/dev/null 2>&1 && STARTED=true
+  fi
 fi
 
 # ---------- 输出 ----------
 if [ "$JSON" = 1 ]; then
   cat <<EOF
-{"device":"$ADB_SERIAL","process_alive":$PROC_ALIVE,"process_pid":${PROC_PID:-0},"service_present":$SVC_PRESENT,"service_foreground":$SVC_FG,"v31_alive":$V31_ALIVE,"v31_pid":${V31_PID:-0},"restarted":$STARTED,"last_fg_event":"$(echo "$LAST_EVENT" | sed 's/"/\\"/g')"}
+{"device":"$ADB_SERIAL","process_alive":$PROC_ALIVE,"process_pid":${PROC_PID:-0},"service_present":$SVC_PRESENT,"service_foreground":$SVC_FG,"v31_alive":$V31_ALIVE,"v31_pid":${V31_PID:-0},"restarted":$STARTED,"deferred_in_game":$DEFERRED,"last_fg_event":"$(echo "$LAST_EVENT" | sed 's/"/\\"/g')"}
 EOF
 else
   echo "设备       $ADB_SERIAL"
@@ -97,6 +105,8 @@ else
   echo "v31        $([ "$V31_ALIVE" = true ] && echo "存活 pid=$V31_PID" || echo "不存活")"
   if [ "$STARTED" = true ]; then
     echo "结果       已拉起 MainActivity"
+  elif [ "$DEFERRED" = true ]; then
+    echo "结果       前台是游戏，已挂后台，仅发通知"
   elif [ "$PROC_ALIVE" = true ] && [ "$SVC_FG" = true ]; then
     echo "结果       正常，无需拉起"
   else
